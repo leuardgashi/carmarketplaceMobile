@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import '../core/services/car_listing_service.dart';
+import '../core/services/car_image_service.dart';
 import '../models/car_listing.dart';
+import '../models/car_image.dart';
+import 'car_details_screen.dart';
+
+const String kServerBaseUrl = 'http://192.168.200.250:8888';
 
 class CarListScreen extends StatefulWidget {
   const CarListScreen({super.key});
@@ -15,7 +20,29 @@ class _CarListScreenState extends State<CarListScreen> {
   @override
   void initState() {
     super.initState();
-    _futureCars = CarListingService().fetchCarListings(page: 1, pageSize: 50);
+    _futureCars = CarListingService().fetchCarListings(page: 1, pageSize: 20);
+  }
+
+  String getFullImageUrl(String? url) {
+    if (url == null || url.isEmpty) return '';
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    return kServerBaseUrl + url;
+  }
+
+  Future<String> getPrimaryImageUrl(int carId) async {
+    final images = await CarImageService().fetchImagesForCar(carId);
+    final primary = images.firstWhere(
+      (img) =>
+          img.isPrimary == true &&
+          img.imageUrl != null &&
+          img.imageUrl!.isNotEmpty,
+      orElse: () => images.firstWhere(
+        (img) => img.imageUrl != null && img.imageUrl!.isNotEmpty,
+        orElse: () =>
+            CarImage(id: 0, carId: carId, imageUrl: '', isPrimary: false),
+      ),
+    );
+    return getFullImageUrl(primary.imageUrl);
   }
 
   @override
@@ -51,38 +78,55 @@ class _CarListScreenState extends State<CarListScreen> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onTap: () {
-                      // TODO: Navigate to car details
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CarDetailsScreen(car: car),
+                        ),
+                      );
                     },
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 120,
-                          height: 90,
-                          decoration: BoxDecoration(
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(16),
-                              bottomLeft: Radius.circular(16),
-                            ),
-                            image:
-                                car.primaryImageUrl != null &&
-                                    car.primaryImageUrl!.isNotEmpty
-                                ? DecorationImage(
-                                    image: NetworkImage(car.primaryImageUrl!),
-                                    fit: BoxFit.cover,
-                                  )
-                                : null,
-                            color: Colors.grey[200],
-                          ),
-                          child:
-                              (car.primaryImageUrl == null ||
-                                  car.primaryImageUrl!.isEmpty)
-                              ? const Icon(
-                                  Icons.directions_car,
-                                  size: 48,
-                                  color: Colors.grey,
-                                )
-                              : null,
+                        FutureBuilder<String>(
+                          future: getPrimaryImageUrl(car.id),
+                          builder: (context, imgSnapshot) {
+                            if (imgSnapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return Container(
+                                width: 120,
+                                height: 90,
+                                alignment: Alignment.center,
+                                child: const CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              );
+                            }
+                            final imageUrl = imgSnapshot.data ?? '';
+                            return Container(
+                              width: 120,
+                              height: 90,
+                              decoration: BoxDecoration(
+                                borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(16),
+                                  bottomLeft: Radius.circular(16),
+                                ),
+                                image: imageUrl.isNotEmpty
+                                    ? DecorationImage(
+                                        image: NetworkImage(imageUrl),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : null,
+                                color: Colors.grey[200],
+                              ),
+                              child: imageUrl.isEmpty
+                                  ? const Icon(
+                                      Icons.directions_car,
+                                      size: 48,
+                                      color: Colors.grey,
+                                    )
+                                  : null,
+                            );
+                          },
                         ),
                         Expanded(
                           child: Padding(
